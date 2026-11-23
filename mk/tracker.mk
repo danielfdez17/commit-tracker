@@ -59,6 +59,23 @@ organizations: ## Organizations the user belongs to
 	@$(PRINT_BANNER) "Organizations"
 	@python3 -m tracker organizations $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
+collect-data: ## Collect all GitHub data and store it in the local database
+	@$(PRINT_BANNER) "Collecting GitHub data"
+	@$(MAKE) $(SILENT) contributions
+	@$(MAKE) $(SILENT) streak
+	@$(MAKE) $(SILENT) longest-streak
+	@$(MAKE) $(SILENT) languages
+	@$(MAKE) $(SILENT) commits
+	@$(MAKE) $(SILENT) pull-requests
+	@$(MAKE) $(SILENT) issues
+	@$(MAKE) $(SILENT) weekly-commits
+	@$(MAKE) $(SILENT) yearly-contributions
+	@$(MAKE) $(SILENT) public-repositories
+	@$(MAKE) $(SILENT) followers
+	@$(MAKE) $(SILENT) follower-changes
+	@$(MAKE) $(SILENT) following
+	@$(MAKE) $(SILENT) organizations
+
 dashboard: ## Local page of the stored GitHub snapshots
 	@$(PRINT_BANNER) "Dashboard"
 	@python3 -m tracker dashboard $(if $(GH_LOGIN),--login $(GH_LOGIN),)
