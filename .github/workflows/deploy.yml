@@ -24,17 +24,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Authorize the workflow to use the GitHub API with the GITHUB_TOKEN
-  use_api:
-    runs-on: ubuntu-latest
-    permissions:
-      issues: read
-    steps:
-      - env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Example REST API call
-          gh api repos/${{ github.repository }}/issues
+  # # Authorize the workflow to use the GitHub API with the GITHUB_TOKEN
+  # use_api:
+  #   runs-on: ubuntu-latest
+  #   permissions:
+  #     issues: read
+  #   steps:
+  #     - env:
+  #         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  #       run: |
+  #         # Example REST API call
+  #         gh api repos/${{ github.repository }}/issues
           
   # Single deploy job since we're just deploying
   deploy:
@@ -50,6 +50,8 @@ jobs:
       - name: Updating submodules
         run: make update-submodules || git submodule update --init --recursive
       - name: Collect data using GH API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make collect-data
       - name: Prepare Pages artifact
         run: |
