@@ -43,14 +43,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Updating submodules
-        run: make update-submodules || git submodule update --init --recursive
-      - name: Collect data using GH API
-        run: make collect-data
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      - name: Updating submodules
+        run: make update-submodules || git submodule update --init --recursive
+      - name: Collect data using GH API
+        run: make collect-data
       - name: Prepare Pages artifact
         run: |
           cp -rf ./docs ./pages
