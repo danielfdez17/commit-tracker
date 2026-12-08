@@ -51,10 +51,18 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Updating submodules
         run: make update-submodules || git submodule update --init --recursive
+      - name: Setup gh CLI authentication
+        env:
+          GH_TOKEN = ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Ensuring gh uses the workflow token instead of trying to resolve a local user
+          gh auth status
       - name: Collect data using GH API
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: make collect-data
+        run: |
+          gh issue list
+          # make collect-data
       - name: Prepare Pages artifact
         run: |
           cp -rf ./docs ./pages
