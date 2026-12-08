@@ -66,6 +66,7 @@ jobs:
           GH_LOGIN: ${{ vars.GH_LOGIN || github.repository_owner }}
         run: |
           make collect-data
+          make update-docs
       - name: Prepare Pages artifact
         run: |
           cp -rf ./docs ./pages
