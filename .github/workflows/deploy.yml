@@ -64,8 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh issue list
-          # make collect-data
+          make collect-data
       - name: Prepare Pages artifact
         run: |
           cp -rf ./docs ./pages
