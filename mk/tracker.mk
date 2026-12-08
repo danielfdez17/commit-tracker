@@ -2,7 +2,7 @@
 
 GH_LOGIN ?=
 
-.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations dashboard
+.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations dashboard update-docs
 contributions: ## Total GitHub contributions (last year and all time)
 	@$(PRINT_BANNER) "Total contributions"
 	@python3 -m tracker contributions $(if $(GH_LOGIN),--login $(GH_LOGIN),)
@@ -75,6 +75,11 @@ collect-data: ## Collect all GitHub data and store it in the local database
 	@$(MAKE) $(SILENT) follower-changes
 	@$(MAKE) $(SILENT) following
 	@$(MAKE) $(SILENT) organizations
+
+update-docs: ## Collect GitHub data and update the docs site
+	@$(PRINT_BANNER) "Updating docs site"
+	@$(MAKE) $(SILENT) collect-data
+	@python3 -c 'from tracker.dashboard import write_pages; write_pages()'
 
 dashboard: ## Local page of the stored GitHub snapshots
 	@$(PRINT_BANNER) "Dashboard"
