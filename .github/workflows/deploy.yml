@@ -53,7 +53,7 @@ jobs:
         run: make update-submodules || git submodule update --init --recursive
       - name: Setup gh CLI authentication
         env:
-          GH_TOKEN = ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Ensuring gh uses the workflow token instead of trying to resolve a local user
         run: gh auth status
       - name: Collect data using GH API
