@@ -54,9 +54,8 @@ jobs:
       - name: Setup gh CLI authentication
         env:
           GH_TOKEN = ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Ensuring gh uses the workflow token instead of trying to resolve a local user
-          gh auth status
+        # Ensuring gh uses the workflow token instead of trying to resolve a local user
+        run: gh auth status
       - name: Collect data using GH API
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
