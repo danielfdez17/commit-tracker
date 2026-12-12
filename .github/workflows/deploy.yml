@@ -5,7 +5,7 @@ on:
   # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
-  # Runs every day at 00:00 UTC
+  # Runs every Sunday at 00:00 UTC
   schedule:
    - cron: "0 0 * * 0"
   # Allows you to run this workflow manually from the Actions tab
