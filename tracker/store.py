@@ -251,6 +251,82 @@ def connect() -> sqlite3.Connection:
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS starred_repository_snapshots (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            starred INTEGER NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS starred_repository_items (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            name_with_owner TEXT NOT NULL,
+            description TEXT NOT NULL,
+            url TEXT NOT NULL,
+            language TEXT NOT NULL,
+            stars INTEGER NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS received_star_snapshots (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            stars INTEGER NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS received_star_items (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            stargazer_login TEXT NOT NULL,
+            name TEXT,
+            avatar_url TEXT,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_repository_snapshots (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            repositories INTEGER NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_repository_items (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            name_with_owner TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            url TEXT NOT NULL,
+            language TEXT NOT NULL,
+            stars INTEGER NOT NULL,
+            forks INTEGER NOT NULL,
+            is_fork INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            homepage_url TEXT NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
     _ensure_column(connection, "follower_member_snapshots", "name", "TEXT")
     _ensure_column(connection, "follower_member_snapshots", "avatar_url", "TEXT")
     _ensure_column(connection, "following_member_snapshots", "name", "TEXT")
@@ -687,5 +763,118 @@ def save_organization_snapshot(
                     collected_at,
                 )
                 for organization in organizations
+            ],
+        )
+
+
+def save_starred_snapshot(
+    *,
+    login: str,
+    repositories: tuple,
+    collected_at: str,
+) -> None:
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO starred_repository_snapshots (
+                login, starred, collected_at
+            ) VALUES (?, ?, ?)
+            """,
+            (login, len(repositories), collected_at),
+        )
+        connection.executemany(
+            """
+            INSERT INTO starred_repository_items (
+                login, name_with_owner, description, url, language, stars, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    login,
+                    repository.name_with_owner,
+                    repository.description,
+                    repository.url,
+                    repository.language,
+                    repository.stars,
+                    collected_at,
+                )
+                for repository in repositories
+            ],
+        )
+
+
+def save_received_star_snapshot(
+    *,
+    login: str,
+    stars: tuple,
+    collected_at: str,
+) -> None:
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO received_star_snapshots (
+                login, stars, collected_at
+            ) VALUES (?, ?, ?)
+            """,
+            (login, len(stars), collected_at),
+        )
+        connection.executemany(
+            """
+            INSERT INTO received_star_items (
+                login, repository, stargazer_login, name, avatar_url, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    login,
+                    star.repository,
+                    star.login,
+                    star.name,
+                    star.avatar_url,
+                    collected_at,
+                )
+                for star in stars
+            ],
+        )
+
+
+def save_user_repository_snapshot(
+    *,
+    login: str,
+    repositories: tuple,
+    collected_at: str,
+) -> None:
+    with connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO user_repository_snapshots (
+                login, repositories, collected_at
+            ) VALUES (?, ?, ?)
+            """,
+            (login, len(repositories), collected_at),
+        )
+        connection.executemany(
+            """
+            INSERT INTO user_repository_items (
+                login, name_with_owner, name, description, url, language,
+                stars, forks, is_fork, updated_at, homepage_url, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    login,
+                    repository.name_with_owner,
+                    repository.name,
+                    repository.description,
+                    repository.url,
+                    repository.language,
+                    repository.stars,
+                    repository.forks,
+                    1 if repository.is_fork else 0,
+                    repository.updated_at,
+                    repository.homepage_url,
+                    collected_at,
+                )
+                for repository in repositories
             ],
         )
