@@ -47,6 +47,42 @@ def graphql(query: str, **variables: str) -> dict:
     return payload["data"]
 
 
+def repo_list(login: str) -> list:
+    """List repositories owned by a user through `gh repo list`."""
+    payload = _run_json(
+        [
+            "gh",
+            "repo",
+            "list",
+            login,
+            "--limit",
+            "1000",
+            "--json",
+            "nameWithOwner,isPrivate,isFork,stargazerCount",
+        ]
+    )
+    if not isinstance(payload, list):
+        raise GhError("gh repo list returned an unexpected response.")
+    return payload
+
+
+def repo_view(repository: str) -> dict:
+    """Read one repository through `gh repo view`."""
+    payload = _run_json(
+        [
+            "gh",
+            "repo",
+            "view",
+            repository,
+            "--json",
+            "name,nameWithOwner,description,url,stargazerCount,forkCount,isFork,isPrivate,primaryLanguage,updatedAt,homepageUrl",
+        ]
+    )
+    if not isinstance(payload, dict):
+        raise GhError(f"gh repo view returned an unexpected response for {repository}.")
+    return payload
+
+
 def get(path: str) -> dict | list:
     """GET a GitHub REST path through `gh api` and return the JSON body."""
     if shutil.which("gh") is None:
@@ -76,6 +112,32 @@ def get(path: str) -> dict | list:
     if not isinstance(payload, (dict, list)):
         raise GhError(stderr or stdout or "gh returned an empty response.")
 
+    return payload
+
+
+def _run_json(command: list[str]) -> dict | list:
+    if shutil.which("gh") is None:
+        raise GhError("GitHub CLI (gh) is not installed.")
+
+    result = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    stdout = result.stdout.strip()
+    stderr = result.stderr.strip()
+    payload = None
+    if stdout:
+        try:
+            payload = json.loads(stdout)
+        except json.JSONDecodeError:
+            payload = None
+    if result.returncode != 0 or payload is None:
+        raise GhError(_error_message(payload if isinstance(payload, dict) else None, stderr, stdout))
+    if not isinstance(payload, (dict, list)):
+        raise GhError(stderr or stdout or "gh returned an empty response.")
     return payload
 
 
