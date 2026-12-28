@@ -26,6 +26,9 @@ _LOGIN_TABLES = (
     "follower_snapshots",
     "following_snapshots",
     "organization_snapshots",
+    "starred_repository_snapshots",
+    "received_star_snapshots",
+    "user_repository_snapshots",
 )
 
 
@@ -161,6 +164,29 @@ class Organizations:
 
 
 @dataclass(frozen=True)
+class RepositoryCard:
+    name_with_owner: str
+    description: str
+    url: str
+    language: str
+    stars: int
+    forks: int = 0
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class RepositoryList:
+    collected_at: str
+    repositories: tuple[RepositoryCard, ...]
+
+
+@dataclass(frozen=True)
+class ReceivedStars:
+    collected_at: str
+    stars: tuple[Profile, ...]
+
+
+@dataclass(frozen=True)
 class Dashboard:
     login: str
     contributions_last_year: CountSpan | None
@@ -179,6 +205,9 @@ class Dashboard:
     follower_changes: tuple[FollowerChange, ...]
     following: Following | None
     organizations: Organizations | None
+    starred: RepositoryList | None
+    received_stars: ReceivedStars | None
+    user_repositories: RepositoryList | None
 
 
 def load_dashboard(login: str | None = None) -> Dashboard:
@@ -214,6 +243,9 @@ def load_dashboard(login: str | None = None) -> Dashboard:
             follower_changes=_follower_changes(connection, resolved),
             following=_following(connection, resolved),
             organizations=_organizations(connection, resolved),
+            starred=_starred(connection, resolved),
+            received_stars=_received_stars(connection, resolved),
+            user_repositories=_user_repositories(connection, resolved),
         )
     finally:
         connection.close()
@@ -257,7 +289,11 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 .panel-toggle { position: absolute; opacity: 0; pointer-events: none; }
-.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+}
 .panel {
   border-right: 1px solid var(--line);
   background: var(--surface);
@@ -291,7 +327,7 @@ a:hover { text-decoration: underline; }
 .panel-item .label { color: var(--muted); font-size: 12px; }
 .panel-item b { font-weight: 500; }
 .panel-item .copy { min-width: 0; }
-main { max-width: 1040px; padding: 28px 20px 56px; }
+main { width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px 20px 56px; }
 h1 { margin: 0; font-size: 24px; font-weight: 500; }
 h2 { margin: 0 0 10px; font-size: 16px; font-weight: 500; }
 h2 a { color: inherit; }
@@ -358,6 +394,18 @@ svg line { stroke: var(--line); }
 .person .name { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person .tag, .person .detail { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .columns { display: grid; gap: 28px; }
+.repos { display: grid; gap: 8px; margin-top: 8px; }
+.repo {
+  display: block;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+}
+.repo:hover { text-decoration: none; border-color: var(--accent); }
+.repo .name { display: block; font-weight: 500; }
+.repo .meta, .repo .detail { display: block; color: var(--muted); font-size: 12px; }
 .panel-toggle:not(:checked) ~ .shell { grid-template-columns: 64px minmax(0, 1fr); }
 .panel-toggle:not(:checked) ~ .shell .panel .copy,
 .panel-toggle:not(:checked) ~ .shell .panel .count,
@@ -399,6 +447,7 @@ def render_dashboard(dashboard: Dashboard) -> str:
         _weekly_section(dashboard.weekly),
         _languages_section(dashboard.languages),
         _work_section(dashboard),
+        _repository_sections(dashboard),
         _people_section(dashboard),
     ]
     body = "\n".join(section for section in sections if section)
@@ -791,6 +840,91 @@ def _follower_changes(connection, login: str) -> tuple[FollowerChange, ...]:
     )
 
 
+def _starred(connection, login: str) -> RepositoryList | None:
+    collected_at = _latest_at(connection, "starred_repository_snapshots", login)
+    if collected_at is None:
+        return None
+    rows = connection.execute(
+        """
+        SELECT name_with_owner, description, url, language, stars
+        FROM starred_repository_items
+        WHERE login = ? AND collected_at = ?
+        ORDER BY id
+        """,
+        (login, collected_at),
+    ).fetchall()
+    return RepositoryList(
+        collected_at=collected_at,
+        repositories=tuple(
+            RepositoryCard(
+                name_with_owner=row["name_with_owner"],
+                description=row["description"],
+                url=row["url"],
+                language=row["language"],
+                stars=row["stars"],
+            )
+            for row in rows
+        ),
+    )
+
+
+def _received_stars(connection, login: str) -> ReceivedStars | None:
+    collected_at = _latest_at(connection, "received_star_snapshots", login)
+    if collected_at is None:
+        return None
+    rows = connection.execute(
+        """
+        SELECT repository, stargazer_login, name, avatar_url
+        FROM received_star_items
+        WHERE login = ? AND collected_at = ?
+        ORDER BY repository, stargazer_login
+        """,
+        (login, collected_at),
+    ).fetchall()
+    return ReceivedStars(
+        collected_at=collected_at,
+        stars=tuple(
+            Profile(
+                login=row["stargazer_login"],
+                name=row["name"] or row["stargazer_login"],
+                avatar_url=row["avatar_url"] or f"https://github.com/{row['stargazer_login']}.png",
+                detail=row["repository"],
+            )
+            for row in rows
+        ),
+    )
+
+
+def _user_repositories(connection, login: str) -> RepositoryList | None:
+    collected_at = _latest_at(connection, "user_repository_snapshots", login)
+    if collected_at is None:
+        return None
+    rows = connection.execute(
+        """
+        SELECT name_with_owner, description, url, language, stars, forks, is_fork, updated_at
+        FROM user_repository_items
+        WHERE login = ? AND collected_at = ?
+        ORDER BY updated_at DESC, name_with_owner
+        """,
+        (login, collected_at),
+    ).fetchall()
+    return RepositoryList(
+        collected_at=collected_at,
+        repositories=tuple(
+            RepositoryCard(
+                name_with_owner=row["name_with_owner"],
+                description=row["description"],
+                url=row["url"] or f"https://github.com/{row['name_with_owner']}",
+                language=row["language"],
+                stars=row["stars"],
+                forks=row["forks"],
+                detail="fork" if row["is_fork"] else _day(row["updated_at"]),
+            )
+            for row in rows
+        ),
+    )
+
+
 def _organizations(connection, login: str) -> Organizations | None:
     collected_at = _latest_at(connection, "organization_member_snapshots", login)
     if collected_at is None:
@@ -869,6 +1003,12 @@ def _panel(dashboard: Dashboard) -> str:
         items.append(_panel_item("people", "Following", _num(dashboard.following.following), f"https://github.com/{login}?tab=following", blank=True))
     if dashboard.organizations is not None:
         items.append(_panel_item("orgs", "Organizations", _num(len(dashboard.organizations.organizations)), "#organizations"))
+    if dashboard.user_repositories is not None:
+        items.append(_panel_item("repos", "Repositories", _num(len(dashboard.user_repositories.repositories)), "#user-repositories"))
+    if dashboard.starred is not None:
+        items.append(_panel_item("repos", "Starred", _num(len(dashboard.starred.repositories)), "#starred"))
+    if dashboard.received_stars is not None:
+        items.append(_panel_item("repos", "Received stars", _num(len(dashboard.received_stars.stars)), "#received-stars"))
     return f"""
     <aside class="panel">
       <label class="panel-button" for="panel-toggle">{_icon("menu")}<span>Collected</span></label>
@@ -1053,6 +1193,67 @@ def _work_list(items: list[WorkItem], css_class: str) -> str:
             "</li>"
         )
     return f'<ol class="{css_class}">{"".join(rows)}</ol>'
+
+
+def _repository_sections(dashboard: Dashboard) -> str:
+    blocks = []
+    if dashboard.user_repositories is not None:
+        repositories = dashboard.user_repositories.repositories
+        blocks.append(
+            '<section id="user-repositories"><h2>'
+            f'<a href="https://github.com/{_esc(dashboard.login)}?tab=repositories" target="_blank" rel="noopener noreferrer">Repositories</a>'
+            "</h2>"
+            f"<p>{_num(len(repositories))}</p>"
+            f"{_repository_cards(repositories)}"
+            "</section>"
+        )
+    if dashboard.starred is not None:
+        repositories = dashboard.starred.repositories
+        blocks.append(
+            '<section id="starred"><h2>'
+            f'<a href="https://github.com/{_esc(dashboard.login)}?tab=stars" target="_blank" rel="noopener noreferrer">Starred repositories</a>'
+            "</h2>"
+            f"<p>{_num(len(repositories))}</p>"
+            f"{_repository_cards(repositories)}"
+            "</section>"
+        )
+    if dashboard.received_stars is not None:
+        stars = dashboard.received_stars.stars
+        blocks.append(
+            '<section id="received-stars"><h2>Starred by others</h2>'
+            f"<p>{_num(len(stars))}</p>"
+            f"{_cards(stars)}"
+            "</section>"
+        )
+    return "".join(blocks)
+
+
+def _repository_cards(repositories: tuple[RepositoryCard, ...]) -> str:
+    if not repositories:
+        return "<p>none</p>"
+    cards = []
+    for repository in repositories:
+        meta = []
+        if repository.language:
+            meta.append(repository.language)
+        meta.append(f"{_num(repository.stars)} {'star' if repository.stars == 1 else 'stars'}")
+        if repository.forks:
+            meta.append(f"{_num(repository.forks)} forks")
+        if repository.detail:
+            meta.append(repository.detail)
+        description = (
+            f'<span class="detail">{_esc(repository.description)}</span>'
+            if repository.description
+            else ""
+        )
+        cards.append(
+            f'<a class="repo" href="{_esc(repository.url)}" target="_blank" rel="noopener noreferrer">'
+            f'<span class="name">{_esc(repository.name_with_owner)}</span>'
+            f'<span class="meta">{_esc(" · ".join(meta))}</span>'
+            f"{description}"
+            "</a>"
+        )
+    return f'<div class="repos">{"".join(cards)}</div>'
 
 
 def _people_section(dashboard: Dashboard) -> str:
