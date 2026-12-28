@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from tracker.gh import graphql
 from tracker.store import DB_PATH, save_issue_snapshot
+from tracker.work_items import collect_work_items
 
 _ISSUES_QUERY = """
 query($login: String!) {
@@ -51,6 +52,7 @@ def collect_issues(login: str | None = None) -> IssueReport:
     if user is None:
         raise RuntimeError(f"GitHub user {resolved} was not found.")
 
+    items = collect_work_items(user["login"], "issues")
     collected_at = datetime.now(timezone.utc)
     report = IssueReport(
         login=user["login"],
@@ -66,6 +68,7 @@ def collect_issues(login: str | None = None) -> IssueReport:
         open_count=report.open_count,
         closed_count=report.closed_count,
         collected_at=report.collected_at,
+        items=items,
     )
     return report
 
