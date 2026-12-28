@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from tracker.gh import get, graphql
+from tracker.profiles import account_profiles
 from tracker.store import DB_PATH, save_following_snapshot
 
 _VIEWER_LOGIN_QUERY = """
@@ -31,6 +32,7 @@ def collect_following(login: str | None = None) -> FollowingReport:
     """List every account the user follows and store the snapshot."""
     resolved = login or graphql(_VIEWER_LOGIN_QUERY)["viewer"]["login"]
     canonical, users, organizations = _followed_accounts(resolved)
+    profiles = account_profiles(users + organizations)
     collected_at = datetime.now(timezone.utc)
     report = FollowingReport(
         login=canonical,
@@ -48,6 +50,7 @@ def collect_following(login: str | None = None) -> FollowingReport:
         users=report.users,
         organizations=report.organizations,
         collected_at=report.collected_at,
+        profiles=profiles,
     )
     return report
 
