@@ -426,13 +426,18 @@ def render_dashboard(dashboard: Dashboard) -> str:
 
 
 def write_pages(login: str | None = None) -> tuple[Path, Path]:
-    """Write docs/index.html and docs/style.css for GitHub Pages."""
+    """Write the GitHub Pages files, including the profile markdown."""
     directory = ROOT / "docs"
     directory.mkdir(parents=True, exist_ok=True)
+    from tracker.profile_readme import render_profile_readme
+
+    dashboard = load_dashboard(login)
     html_path = directory / "index.html"
     css_path = directory / "style.css"
-    html_path.write_text(render_dashboard(load_dashboard(login)), encoding="utf-8")
+    profile_path = directory / "profile.md"
+    html_path.write_text(render_dashboard(dashboard), encoding="utf-8")
     css_path.write_text(STYLESHEET, encoding="utf-8")
+    profile_path.write_text(render_profile_readme(dashboard), encoding="utf-8")
     return html_path, css_path
 
 
