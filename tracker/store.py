@@ -153,6 +153,8 @@ def connect() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY,
             login TEXT NOT NULL,
             follower_login TEXT NOT NULL,
+            name TEXT,
+            avatar_url TEXT,
             collected_at TEXT NOT NULL
         )
         """
@@ -187,6 +189,8 @@ def connect() -> sqlite3.Connection:
             login TEXT NOT NULL,
             followed_login TEXT NOT NULL,
             account_type TEXT NOT NULL,
+            name TEXT,
+            avatar_url TEXT,
             collected_at TEXT NOT NULL
         )
         """
@@ -209,11 +213,59 @@ def connect() -> sqlite3.Connection:
             organization_login TEXT NOT NULL,
             role TEXT NOT NULL,
             state TEXT NOT NULL,
+            name TEXT,
+            avatar_url TEXT,
             collected_at TEXT NOT NULL
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pull_request_item_snapshots (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            state TEXT NOT NULL,
+            comments INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS issue_item_snapshots (
+            id INTEGER PRIMARY KEY,
+            login TEXT NOT NULL,
+            repository TEXT NOT NULL,
+            number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            state TEXT NOT NULL,
+            comments INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            collected_at TEXT NOT NULL
+        )
+        """
+    )
+    _ensure_column(connection, "follower_member_snapshots", "name", "TEXT")
+    _ensure_column(connection, "follower_member_snapshots", "avatar_url", "TEXT")
+    _ensure_column(connection, "following_member_snapshots", "name", "TEXT")
+    _ensure_column(connection, "following_member_snapshots", "avatar_url", "TEXT")
+    _ensure_column(connection, "organization_member_snapshots", "name", "TEXT")
+    _ensure_column(connection, "organization_member_snapshots", "avatar_url", "TEXT")
     return connection
+
+
+def _ensure_column(
+    connection: sqlite3.Connection, table: str, column: str, declaration: str
+) -> None:
+    columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+    if column not in columns:
+        connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
 
 def save_contribution_snapshot(
@@ -333,6 +385,7 @@ def save_pull_request_snapshot(
     closed_count: int,
     merged_count: int,
     collected_at: str,
+    items: tuple = (),
 ) -> None:
     with connect() as connection:
         connection.execute(
@@ -343,6 +396,27 @@ def save_pull_request_snapshot(
             """,
             (login, opened, open_count, closed_count, merged_count, collected_at),
         )
+        connection.executemany(
+            """
+            INSERT INTO pull_request_item_snapshots (
+                login, repository, number, title, url, state, comments, updated_at, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    login,
+                    item.repository,
+                    item.number,
+                    item.title,
+                    item.url,
+                    item.state,
+                    item.comments,
+                    item.updated_at,
+                    collected_at,
+                )
+                for item in items
+            ],
+        )
 
 
 def save_issue_snapshot(
@@ -352,6 +426,7 @@ def save_issue_snapshot(
     open_count: int,
     closed_count: int,
     collected_at: str,
+    items: tuple = (),
 ) -> None:
     with connect() as connection:
         connection.execute(
@@ -361,6 +436,27 @@ def save_issue_snapshot(
             ) VALUES (?, ?, ?, ?, ?)
             """,
             (login, opened, open_count, closed_count, collected_at),
+        )
+        connection.executemany(
+            """
+            INSERT INTO issue_item_snapshots (
+                login, repository, number, title, url, state, comments, updated_at, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    login,
+                    item.repository,
+                    item.number,
+                    item.title,
+                    item.url,
+                    item.state,
+                    item.comments,
+                    item.updated_at,
+                    collected_at,
+                )
+                for item in items
+            ],
         )
 
 
@@ -429,7 +525,9 @@ def save_follower_snapshot(
     followers: int,
     follower_logins: tuple[str, ...],
     collected_at: str,
+    profiles: tuple = (),
 ) -> None:
+    by_login = {profile.login: profile for profile in profiles}
     with connect() as connection:
         connection.execute(
             """
@@ -442,10 +540,19 @@ def save_follower_snapshot(
         connection.executemany(
             """
             INSERT INTO follower_member_snapshots (
-                login, follower_login, collected_at
-            ) VALUES (?, ?, ?)
+                login, follower_login, name, avatar_url, collected_at
+            ) VALUES (?, ?, ?, ?, ?)
             """,
-            [(login, follower_login, collected_at) for follower_login in follower_logins],
+            [
+                (
+                    login,
+                    follower_login,
+                    getattr(by_login.get(follower_login), "name", None),
+                    getattr(by_login.get(follower_login), "avatar_url", None),
+                    collected_at,
+                )
+                for follower_login in follower_logins
+            ],
         )
 
 
@@ -505,7 +612,9 @@ def save_following_snapshot(
     users: tuple[str, ...],
     organizations: tuple[str, ...],
     collected_at: str,
+    profiles: tuple = (),
 ) -> None:
+    by_login = {profile.login: profile for profile in profiles}
     with connect() as connection:
         connection.execute(
             """
@@ -518,12 +627,29 @@ def save_following_snapshot(
         connection.executemany(
             """
             INSERT INTO following_member_snapshots (
-                login, followed_login, account_type, collected_at
-            ) VALUES (?, ?, ?, ?)
+                login, followed_login, account_type, name, avatar_url, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            [(login, followed_login, "User", collected_at) for followed_login in users]
+            [
+                (
+                    login,
+                    followed_login,
+                    "User",
+                    getattr(by_login.get(followed_login), "name", None),
+                    getattr(by_login.get(followed_login), "avatar_url", None),
+                    collected_at,
+                )
+                for followed_login in users
+            ]
             + [
-                (login, followed_login, "Organization", collected_at)
+                (
+                    login,
+                    followed_login,
+                    "Organization",
+                    getattr(by_login.get(followed_login), "name", None),
+                    getattr(by_login.get(followed_login), "avatar_url", None),
+                    collected_at,
+                )
                 for followed_login in organizations
             ],
         )
@@ -547,11 +673,19 @@ def save_organization_snapshot(
         connection.executemany(
             """
             INSERT INTO organization_member_snapshots (
-                login, organization_login, role, state, collected_at
-            ) VALUES (?, ?, ?, ?, ?)
+                login, organization_login, role, state, name, avatar_url, collected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             [
-                (login, organization.login, organization.role, organization.state, collected_at)
+                (
+                    login,
+                    organization.login,
+                    organization.role,
+                    organization.state,
+                    getattr(organization, "name", None),
+                    getattr(organization, "avatar_url", None),
+                    collected_at,
+                )
                 for organization in organizations
             ],
         )
