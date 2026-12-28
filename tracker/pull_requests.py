@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from tracker.gh import graphql
 from tracker.store import DB_PATH, save_pull_request_snapshot
+from tracker.work_items import collect_work_items
 
 _PULL_REQUESTS_QUERY = """
 query($login: String!) {
@@ -55,6 +56,7 @@ def collect_pull_requests(login: str | None = None) -> PullRequestReport:
     if user is None:
         raise RuntimeError(f"GitHub user {resolved} was not found.")
 
+    items = collect_work_items(user["login"], "pullRequests")
     collected_at = datetime.now(timezone.utc)
     report = PullRequestReport(
         login=user["login"],
@@ -72,6 +74,7 @@ def collect_pull_requests(login: str | None = None) -> PullRequestReport:
         closed_count=report.closed_count,
         merged_count=report.merged_count,
         collected_at=report.collected_at,
+        items=items,
     )
     return report
 
