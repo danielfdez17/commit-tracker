@@ -2,7 +2,7 @@
 
 GH_LOGIN ?=
 
-.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations dashboard update-docs
+.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations dashboard update-docs profile-readme
 contributions: ## Total GitHub contributions (last year and all time)
 	@$(PRINT_BANNER) "Total contributions"
 	@python3 -m tracker contributions $(if $(GH_LOGIN),--login $(GH_LOGIN),)
@@ -84,3 +84,9 @@ update-docs: ## Collect GitHub data and update the docs site
 dashboard: ## Local page of the stored GitHub snapshots
 	@$(PRINT_BANNER) "Dashboard"
 	@python3 -m tracker dashboard $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+
+profile-readme: ## Markdown summary for the GitHub profile README
+	@$(PRINT_BANNER) "Profile README"
+	@python3 -c 'from tracker.dashboard import write_pages; write_pages()'
+	@cat docs/profile.md
+	@$(PRINT_SUCCESS) "Profile README updated"
