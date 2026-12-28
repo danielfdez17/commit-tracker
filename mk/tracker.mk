@@ -2,7 +2,7 @@
 
 GH_LOGIN ?=
 
-.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations dashboard update-docs profile-readme
+.PHONY: contributions streak longest-streak languages commits pull-requests issues weekly-commits yearly-contributions public-repositories followers follower-changes following organizations starred received-stars user-repositories dashboard update-docs profile-readme
 contributions: ## Total GitHub contributions (last year and all time)
 	@$(PRINT_BANNER) "Total contributions"
 	@python3 -m tracker contributions $(if $(GH_LOGIN),--login $(GH_LOGIN),)
@@ -59,6 +59,18 @@ organizations: ## Organizations the user belongs to
 	@$(PRINT_BANNER) "Organizations"
 	@python3 -m tracker organizations $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
+starred: ## Repositories starred by the user
+	@$(PRINT_BANNER) "Starred repositories"
+	@python3 -m tracker starred $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+
+received-stars: ## Stars on the user's own repositories
+	@$(PRINT_BANNER) "Received stars"
+	@python3 -m tracker received-stars $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+
+user-repositories: ## Public repositories owned by the user
+	@$(PRINT_BANNER) "User repositories"
+	@python3 -m tracker user-repositories $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+
 collect-data: ## Collect all GitHub data and store it in the local database
 	@$(PRINT_BANNER) "Collecting GitHub data"
 	@$(MAKE) $(SILENT) contributions
@@ -75,6 +87,9 @@ collect-data: ## Collect all GitHub data and store it in the local database
 	@$(MAKE) $(SILENT) follower-changes
 	@$(MAKE) $(SILENT) following
 	@$(MAKE) $(SILENT) organizations
+	@$(MAKE) $(SILENT) starred
+	@$(MAKE) $(SILENT) received-stars
+	@$(MAKE) $(SILENT) user-repositories
 
 update-docs: ## Collect GitHub data and update the docs site
 	@$(PRINT_BANNER) "Updating docs site"
