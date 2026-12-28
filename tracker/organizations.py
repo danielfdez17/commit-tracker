@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from tracker.gh import get, graphql
+from tracker.profiles import account_profiles
 from tracker.store import DB_PATH, save_organization_snapshot
 
 _VIEWER_LOGIN_QUERY = """
@@ -22,6 +23,8 @@ class OrganizationMembership:
     login: str
     role: str
     state: str
+    name: str = ""
+    avatar_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,7 @@ def collect_organizations(login: str | None = None) -> OrganizationReport:
         canonical, organizations = _viewer_memberships(viewer)
     else:
         canonical, organizations = _public_memberships(login)
+    organizations = _with_profiles(organizations)
     collected_at = datetime.now(timezone.utc)
     report = OrganizationReport(
         login=canonical,
@@ -74,6 +78,28 @@ def memberships_from_payload(payload: list[dict]) -> tuple[OrganizationMembershi
             )
         )
     return tuple(sorted(memberships, key=lambda membership: membership.login.lower()))
+
+
+def _with_profiles(
+    organizations: tuple[OrganizationMembership, ...],
+) -> tuple[OrganizationMembership, ...]:
+    profiles = {
+        profile.login.lower(): profile
+        for profile in account_profiles(tuple(organization.login for organization in organizations))
+    }
+    filled: list[OrganizationMembership] = []
+    for organization in organizations:
+        profile = profiles.get(organization.login.lower())
+        filled.append(
+            OrganizationMembership(
+                login=organization.login,
+                role=organization.role,
+                state=organization.state,
+                name=profile.name if profile else organization.login,
+                avatar_url=profile.avatar_url if profile else f"https://github.com/{organization.login}.png",
+            )
+        )
+    return tuple(filled)
 
 
 def format_report(report: OrganizationReport) -> str:
