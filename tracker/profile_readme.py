@@ -22,6 +22,17 @@ def render_profile_readme(dashboard: Dashboard) -> str:
         _yearly(dashboard),
         _weekly(dashboard),
         _languages(dashboard),
+        _repositories(
+            "Repositories",
+            None if dashboard.user_repositories is None else dashboard.user_repositories.repositories,
+            f"https://github.com/{dashboard.login}?tab=repositories",
+        ),
+        _repositories(
+            "Starred repositories",
+            None if dashboard.starred is None else dashboard.starred.repositories,
+            f"https://github.com/{dashboard.login}?tab=stars",
+        ),
+        _received_stars(dashboard),
         _work(
             "Pull requests",
             None if dashboard.pull_requests is None else dashboard.pull_requests.opened,
@@ -97,6 +108,12 @@ def _summary(dashboard: Dashboard) -> str:
         )
     if dashboard.organizations is not None:
         rows.append(("Organizations", _num(len(dashboard.organizations.organizations))))
+    if dashboard.user_repositories is not None:
+        rows.append(("Repositories", _num(len(dashboard.user_repositories.repositories))))
+    if dashboard.starred is not None:
+        rows.append(("Starred repositories", _num(len(dashboard.starred.repositories))))
+    if dashboard.received_stars is not None:
+        rows.append(("Stars received", _num(len(dashboard.received_stars.stars))))
     if not rows:
         return ""
     lines = ["| | |", "| --- | ---: |"]
@@ -199,6 +216,42 @@ def _work_lines(items: list[WorkItem]) -> list[str]:
             f"{_num(item.comments)} comments · {_day(item.updated_at)}"
         )
     return lines
+
+
+def _repositories(title: str, repositories: tuple | None, href: str) -> str:
+    if repositories is None:
+        return ""
+    lines = [f"### [{title}]({href})", "", _num(len(repositories)), ""]
+    if not repositories:
+        lines.append("none")
+        return "\n".join(lines) + "\n"
+    for repository in repositories:
+        meta = []
+        if repository.language:
+            meta.append(_md(repository.language))
+        meta.append(f"{_num(repository.stars)} {'star' if repository.stars == 1 else 'stars'}")
+        if repository.forks:
+            meta.append(f"{_num(repository.forks)} forks")
+        if repository.detail:
+            meta.append(_md(repository.detail))
+        description = f" — {_md(repository.description)}" if repository.description else ""
+        lines.append(
+            f"- [{_md(repository.name_with_owner)}]({repository.url}) · "
+            f"{' · '.join(meta)}{description}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _received_stars(dashboard: Dashboard) -> str:
+    if dashboard.received_stars is None:
+        return ""
+    stars = dashboard.received_stars.stars
+    lines = ["### Starred by others", "", _num(len(stars)), ""]
+    if not stars:
+        lines.append("none")
+        return "\n".join(lines) + "\n"
+    lines.append(_cards(stars).rstrip())
+    return "\n".join(lines) + "\n"
 
 
 def _people(dashboard: Dashboard) -> str:
