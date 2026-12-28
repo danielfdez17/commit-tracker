@@ -11,6 +11,7 @@ from pathlib import Path
 from tracker.store import ROOT, connect
 
 _COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_SHOWN = 8
 _LOGIN_TABLES = (
     "contribution_snapshots",
     "streak_snapshots",
@@ -60,12 +61,24 @@ class Languages:
 
 
 @dataclass(frozen=True)
+class WorkItem:
+    repository: str
+    number: int
+    title: str
+    url: str
+    state: str
+    comments: int
+    updated_at: str
+
+
+@dataclass(frozen=True)
 class PullRequests:
     opened: int
     open_count: int
     closed_count: int
     merged_count: int
     collected_at: str
+    items: tuple[WorkItem, ...]
 
 
 @dataclass(frozen=True)
@@ -74,6 +87,7 @@ class Issues:
     open_count: int
     closed_count: int
     collected_at: str
+    items: tuple[WorkItem, ...]
 
 
 @dataclass(frozen=True)
@@ -109,10 +123,18 @@ class Repositories:
 
 
 @dataclass(frozen=True)
-class NamedList:
+class Profile:
+    login: str
+    name: str
+    avatar_url: str
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class ProfileList:
     count: int
     collected_at: str
-    names: tuple[str, ...]
+    profiles: tuple[Profile, ...]
 
 
 @dataclass(frozen=True)
@@ -121,8 +143,8 @@ class Following:
     user_count: int
     organization_count: int
     collected_at: str
-    users: tuple[str, ...]
-    organizations: tuple[str, ...]
+    users: tuple[Profile, ...]
+    organizations: tuple[Profile, ...]
 
 
 @dataclass(frozen=True)
@@ -133,16 +155,9 @@ class FollowerChange:
 
 
 @dataclass(frozen=True)
-class Organization:
-    login: str
-    role: str
-    state: str
-
-
-@dataclass(frozen=True)
 class Organizations:
     collected_at: str
-    organizations: tuple[Organization, ...]
+    organizations: tuple[Profile, ...]
 
 
 @dataclass(frozen=True)
@@ -160,7 +175,7 @@ class Dashboard:
     weekly: Weekly | None
     yearly: Yearly | None
     repositories: Repositories | None
-    followers: NamedList | None
+    followers: ProfileList | None
     follower_changes: tuple[FollowerChange, ...]
     following: Following | None
     organizations: Organizations | None
@@ -195,14 +210,7 @@ def load_dashboard(login: str | None = None) -> Dashboard:
             weekly=_weekly(connection, resolved),
             yearly=_yearly(connection, resolved),
             repositories=_repositories(connection, resolved),
-            followers=_named_list(
-                connection,
-                "follower_snapshots",
-                "followers",
-                "follower_member_snapshots",
-                "follower_login",
-                resolved,
-            ),
+            followers=_followers(connection, resolved),
             follower_changes=_follower_changes(connection, resolved),
             following=_following(connection, resolved),
             organizations=_organizations(connection, resolved),
@@ -220,6 +228,7 @@ STYLESHEET = """
   --muted: #5c6773;
   --line: #d8dee6;
   --accent: #1f6feb;
+  --peak: #9a6700;
   --open: #9a6700;
   --closed: #59636e;
   --merged: #1f6feb;
@@ -232,6 +241,7 @@ STYLESHEET = """
     --muted: #8b949e;
     --line: #30363d;
     --accent: #4493f8;
+    --peak: #d4a72c;
     --open: #d4a72c;
     --closed: #8b949e;
     --merged: #4493f8;
@@ -244,35 +254,61 @@ body {
   color: var(--text);
   font: 400 15px/1.45 ui-sans-serif, system-ui, sans-serif;
 }
-main { max-width: 1040px; margin: 0 auto; padding: 28px 20px 56px; }
-h1 { margin: 0; font-size: 24px; font-weight: 500; }
-h2 { margin: 0 0 10px; font-size: 16px; font-weight: 500; }
-p { margin: 0; }
-.lede { margin: 6px 0 20px; color: var(--muted); }
-.hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; margin-bottom: 18px; }
-.hero .value { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; }
-.hero .aside { font-size: 22px; font-weight: 500; line-height: 1; }
-.hero .label, .when, .stat span, figcaption { color: var(--muted); font-size: 12px; }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 10px;
-}
-.stat {
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.panel-toggle { position: absolute; opacity: 0; pointer-events: none; }
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.panel {
+  border-right: 1px solid var(--line);
   background: var(--surface);
+  padding: 18px 14px 28px;
+}
+.panel-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 10px 12px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
 }
-.stat b { display: block; font-size: 20px; font-weight: 500; }
-.stat .detail { display: block; white-space: nowrap; }
+.panel-button svg, .panel-item svg { width: 16px; height: 16px; flex: none; fill: currentColor; }
+.panel-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--text);
+}
+.panel-item:hover { background: var(--bg); text-decoration: none; }
+.panel-item .label { color: var(--muted); font-size: 12px; }
+.panel-item b { font-weight: 500; }
+.panel-item .copy { min-width: 0; }
+main { max-width: 1040px; padding: 28px 20px 56px; }
+h1 { margin: 0; font-size: 24px; font-weight: 500; }
+h2 { margin: 0 0 10px; font-size: 16px; font-weight: 500; }
+h2 a { color: inherit; }
+p { margin: 0; }
+.lede { margin: 6px 0 20px; color: var(--muted); }
+.hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-end; margin-bottom: 8px; }
+.hero .value { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; }
+.hero .aside { font-size: 22px; font-weight: 500; line-height: 1; }
+.hero .label, .when, figcaption { color: var(--muted); font-size: 12px; }
 section { margin-top: 28px; }
 .charts figure + figure { margin-top: 22px; }
-.split { display: grid; grid-template-columns: 1.35fr 0.8fr; gap: 28px; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 figure { margin: 0; }
 svg { width: 100%; height: auto; display: block; }
 svg text { fill: var(--muted); font-size: 11px; font-family: ui-sans-serif, system-ui, sans-serif; }
 svg rect { fill: var(--accent); }
+svg rect.peak { fill: var(--peak); }
 svg line { stroke: var(--line); }
 .lang {
   display: grid;
@@ -281,6 +317,7 @@ svg line { stroke: var(--line); }
   align-items: center;
   margin: 5px 0;
 }
+.lang.peak span:first-child { color: var(--peak); font-weight: 500; }
 .track { height: 8px; border-radius: 4px; background: var(--line); }
 .fill { height: 8px; border-radius: 4px; }
 .also { margin-top: 8px; color: var(--muted); }
@@ -289,19 +326,66 @@ svg line { stroke: var(--line); }
 .legend { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 8px 0 0; padding: 0; list-style: none; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--swatch); }
-.names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.names span, .org {
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.filters input { position: absolute; opacity: 0; pointer-events: none; }
+.filters label {
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 10px;
+  color: var(--muted);
+  cursor: pointer;
   font-size: 13px;
 }
-.orgs { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
-.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 22px; }
+.work-recent, .work-active { margin: 0; padding: 0; list-style: none; }
+.work-active { display: none; }
+.work-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.work-item a { color: var(--text); }
+.work-meta { color: var(--muted); font-size: 12px; }
+.people { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; }
+.person {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+}
+.person:hover { text-decoration: none; border-color: var(--accent); }
+.person img { width: 40px; height: 40px; border-radius: 50%; background: var(--line); }
+.person .name { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person .tag, .person .detail { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.columns { display: grid; gap: 28px; }
+.panel-toggle:not(:checked) ~ .shell { grid-template-columns: 64px minmax(0, 1fr); }
+.panel-toggle:not(:checked) ~ .shell .panel .copy,
+.panel-toggle:not(:checked) ~ .shell .panel .count,
+.panel-toggle:not(:checked) ~ .shell .panel-button span { display: none; }
+.panel-toggle:not(:checked) ~ .shell .panel-item { grid-template-columns: 16px; justify-content: center; }
+.work:has(#pr-active:checked) .work-recent,
+.work:has(#issue-active:checked) .work-recent { display: none; }
+.work:has(#pr-active:checked) .work-active,
+.work:has(#issue-active:checked) .work-active { display: block; }
+.work:has(#pr-recent:checked) label[for="pr-recent"],
+.work:has(#pr-active:checked) label[for="pr-active"],
+.work:has(#issue-recent:checked) label[for="issue-recent"],
+.work:has(#issue-active:checked) label[for="issue-active"] {
+  color: var(--text);
+  border-color: var(--accent);
+}
 @media (max-width: 800px) {
+  .shell, .panel-toggle:not(:checked) ~ .shell { grid-template-columns: 1fr; }
+  .panel { border-right: 0; border-bottom: 1px solid var(--line); }
   .split { grid-template-columns: 1fr; }
   .hero .value { font-size: 32px; }
   svg text { font-size: 20px; }
+  .panel-toggle:not(:checked) ~ .shell .panel-item { grid-template-columns: 16px minmax(0, 1fr) auto; justify-content: start; }
+  .panel-toggle:not(:checked) ~ .shell .panel .copy,
+  .panel-toggle:not(:checked) ~ .shell .panel .count,
+  .panel-toggle:not(:checked) ~ .shell .panel-button span { display: revert; }
+  .panel-toggle:not(:checked) ~ .shell .panel-item,
+  .panel-toggle:not(:checked) ~ .shell .panel-items { display: none; }
 }
 """.lstrip()
 
@@ -311,8 +395,8 @@ def render_dashboard(dashboard: Dashboard) -> str:
     login = _esc(dashboard.login)
     sections = [
         _hero(dashboard),
-        _stat_grid(dashboard),
-        _charts(dashboard),
+        _yearly_section(dashboard.yearly),
+        _weekly_section(dashboard.weekly),
         _languages_section(dashboard.languages),
         _work_section(dashboard),
         _people_section(dashboard),
@@ -327,11 +411,15 @@ def render_dashboard(dashboard: Dashboard) -> str:
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <h1>{login}</h1>
-  <p class="lede">GitHub activity from the latest local snapshots.</p>
-  {body}
-</main>
+<input class="panel-toggle" type="checkbox" id="panel-toggle" checked>
+<div class="shell">
+  {_panel(dashboard)}
+  <main>
+    <h1>{login}</h1>
+    <p class="lede">{login}'s GitHub activity.</p>
+    {body}
+  </main>
+</div>
 </body>
 </html>
 """
@@ -498,7 +586,14 @@ def _pull_requests(connection, login: str) -> PullRequests | None:
     ).fetchone()
     if row is None:
         return None
-    return PullRequests(**dict(row))
+    return PullRequests(
+        opened=row["opened"],
+        open_count=row["open_count"],
+        closed_count=row["closed_count"],
+        merged_count=row["merged_count"],
+        collected_at=row["collected_at"],
+        items=_work_items(connection, "pull_request_item_snapshots", login, row["collected_at"]),
+    )
 
 
 def _issues(connection, login: str) -> Issues | None:
@@ -514,7 +609,36 @@ def _issues(connection, login: str) -> Issues | None:
     ).fetchone()
     if row is None:
         return None
-    return Issues(**dict(row))
+    return Issues(
+        opened=row["opened"],
+        open_count=row["open_count"],
+        closed_count=row["closed_count"],
+        collected_at=row["collected_at"],
+        items=_work_items(connection, "issue_item_snapshots", login, row["collected_at"]),
+    )
+
+
+def _work_items(connection, table: str, login: str, collected_at: str) -> tuple[WorkItem, ...]:
+    rows = connection.execute(
+        f"""
+        SELECT repository, number, title, url, state, comments, updated_at
+        FROM {table}
+        WHERE login = ? AND collected_at = ?
+        """,
+        (login, collected_at),
+    ).fetchall()
+    return tuple(
+        WorkItem(
+            repository=row["repository"],
+            number=row["number"],
+            title=row["title"],
+            url=row["url"],
+            state=row["state"],
+            comments=row["comments"],
+            updated_at=row["updated_at"],
+        )
+        for row in rows
+    )
 
 
 def _weekly(connection, login: str) -> Weekly | None:
@@ -573,18 +697,11 @@ def _repositories(connection, login: str) -> Repositories | None:
     return Repositories(**dict(row))
 
 
-def _named_list(
-    connection,
-    snapshot_table: str,
-    count_column: str,
-    member_table: str,
-    member_column: str,
-    login: str,
-) -> NamedList | None:
+def _followers(connection, login: str) -> ProfileList | None:
     row = connection.execute(
-        f"""
-        SELECT {count_column} AS count, collected_at
-        FROM {snapshot_table}
+        """
+        SELECT followers AS count, collected_at
+        FROM follower_snapshots
         WHERE login = ?
         ORDER BY collected_at DESC
         LIMIT 1
@@ -593,19 +710,19 @@ def _named_list(
     ).fetchone()
     if row is None:
         return None
-    names = connection.execute(
-        f"""
-        SELECT {member_column} AS name
-        FROM {member_table}
+    members = connection.execute(
+        """
+        SELECT follower_login, name, avatar_url
+        FROM follower_member_snapshots
         WHERE login = ? AND collected_at = ?
-        ORDER BY {member_column} COLLATE NOCASE
+        ORDER BY follower_login COLLATE NOCASE
         """,
         (login, row["collected_at"]),
     ).fetchall()
-    return NamedList(
+    return ProfileList(
         count=row["count"],
         collected_at=row["collected_at"],
-        names=tuple(name["name"] for name in names),
+        profiles=tuple(_profile(member["follower_login"], member["name"], member["avatar_url"]) for member in members),
     )
 
 
@@ -624,7 +741,7 @@ def _following(connection, login: str) -> Following | None:
         return None
     members = connection.execute(
         """
-        SELECT followed_login, account_type
+        SELECT followed_login, account_type, name, avatar_url
         FROM following_member_snapshots
         WHERE login = ? AND collected_at = ?
         ORDER BY followed_login COLLATE NOCASE
@@ -637,10 +754,12 @@ def _following(connection, login: str) -> Following | None:
         organization_count=row["organization_count"],
         collected_at=row["collected_at"],
         users=tuple(
-            member["followed_login"] for member in members if member["account_type"] == "User"
+            _profile(member["followed_login"], member["name"], member["avatar_url"])
+            for member in members
+            if member["account_type"] == "User"
         ),
         organizations=tuple(
-            member["followed_login"]
+            _profile(member["followed_login"], member["name"], member["avatar_url"])
             for member in members
             if member["account_type"] == "Organization"
         ),
@@ -676,7 +795,7 @@ def _organizations(connection, login: str) -> Organizations | None:
         return Organizations(collected_at=count, organizations=())
     rows = connection.execute(
         """
-        SELECT organization_login, role, state
+        SELECT organization_login, role, state, name, avatar_url
         FROM organization_member_snapshots
         WHERE login = ? AND collected_at = ?
         ORDER BY organization_login COLLATE NOCASE
@@ -686,10 +805,30 @@ def _organizations(connection, login: str) -> Organizations | None:
     return Organizations(
         collected_at=collected_at,
         organizations=tuple(
-            Organization(login=row["organization_login"], role=row["role"], state=row["state"])
+            _profile(
+                row["organization_login"],
+                row["name"],
+                row["avatar_url"],
+                detail=", ".join(part for part in (row["role"], row["state"]) if part),
+            )
             for row in rows
         ),
     )
+
+
+def _profile(login: str, name: str | None, avatar_url: str | None, detail: str = "") -> Profile:
+    return Profile(
+        login=login,
+        name=(name or "").strip() or login,
+        avatar_url=_avatar(login, avatar_url),
+        detail=detail,
+    )
+
+
+def _avatar(login: str, avatar_url: str | None) -> str:
+    if avatar_url and avatar_url.startswith("https://"):
+        return avatar_url
+    return f"https://github.com/{login}.png"
 
 
 def _latest_at(connection, table: str, login: str) -> str | None:
@@ -700,6 +839,49 @@ def _latest_at(connection, table: str, login: str) -> str | None:
     if row is None:
         return None
     return row["collected_at"]
+
+
+def _panel(dashboard: Dashboard) -> str:
+    items: list[str] = []
+    login = dashboard.login
+    if dashboard.contributions_all_time is not None:
+        items.append(_panel_item("contributions", "Contributions", _num(dashboard.contributions_all_time.total), f"https://github.com/{login}"))
+    if dashboard.current_streak is not None:
+        items.append(_panel_item("streak", "Current streak", _days(dashboard.current_streak.days)))
+    if dashboard.longest_streak is not None:
+        items.append(_panel_item("streak", "Longest streak", _days(dashboard.longest_streak.days)))
+    if dashboard.commits_all_time is not None:
+        items.append(_panel_item("commits", "Commits", _num(dashboard.commits_all_time.total)))
+    if dashboard.repositories is not None:
+        items.append(_panel_item("repos", "Public repositories", _num(dashboard.repositories.public_count), f"https://github.com/{login}?tab=repositories"))
+    if dashboard.pull_requests is not None:
+        items.append(_panel_item("prs", "Pull requests", _num(dashboard.pull_requests.opened), "#pull-requests"))
+    if dashboard.issues is not None:
+        items.append(_panel_item("issues", "Issues", _num(dashboard.issues.opened), "#issues"))
+    if dashboard.followers is not None:
+        items.append(_panel_item("people", "Followers", _num(dashboard.followers.count), f"https://github.com/{login}?tab=followers", blank=True))
+    if dashboard.following is not None:
+        items.append(_panel_item("people", "Following", _num(dashboard.following.following), f"https://github.com/{login}?tab=following", blank=True))
+    if dashboard.organizations is not None:
+        items.append(_panel_item("orgs", "Organizations", _num(len(dashboard.organizations.organizations)), "#organizations"))
+    return f"""
+    <aside class="panel">
+      <label class="panel-button" for="panel-toggle">{_icon("menu")}<span>Collected</span></label>
+      <nav class="panel-items">{''.join(items)}</nav>
+    </aside>
+    """
+
+
+def _panel_item(icon: str, label: str, value: str, href: str | None = None, blank: bool = False) -> str:
+    inner = (
+        f"{_icon(icon)}"
+        f'<span class="copy"><span class="label">{_esc(label)}</span></span>'
+        f'<b class="count">{_esc(value)}</b>'
+    )
+    if href is None:
+        return f'<div class="panel-item">{inner}</div>'
+    extra = ' target="_blank" rel="noopener noreferrer"' if blank else ""
+    return f'<a class="panel-item" href="{_esc(href)}"{extra}>{inner}</a>'
 
 
 def _hero(dashboard: Dashboard) -> str:
@@ -720,73 +902,50 @@ def _hero(dashboard: Dashboard) -> str:
       <span class="label"> contributions, {_esc(total.period_from)} to {_esc(total.period_to)}</span></p>
       {extra}
     </div>
-    <p class="when">Contributions collected {_esc(_when(total.collected_at))}</p>
     """
 
 
-def _stat_grid(dashboard: Dashboard) -> str:
-    cards: list[str] = []
-    if dashboard.current_streak is not None:
-        cards.append(_card("Current streak", f"{_num(dashboard.current_streak.days)} days", _span(dashboard.current_streak)))
-    if dashboard.longest_streak is not None:
-        cards.append(_card("Longest streak", f"{_num(dashboard.longest_streak.days)} days", _span(dashboard.longest_streak)))
-    if dashboard.commits_all_time is not None:
-        cards.append(_card("Commits", _num(dashboard.commits_all_time.total), "all time"))
-    if dashboard.commits_last_year is not None:
-        cards.append(_card("Commits, last year", _num(dashboard.commits_last_year.total), dashboard.commits_last_year.period_from[:4] + "–" + dashboard.commits_last_year.period_to[:4]))
-    if dashboard.repositories is not None:
-        repos = dashboard.repositories
-        cards.append(_card("Public repositories", _num(repos.public_count), f"{_num(repos.source_count)} sources, {_num(repos.fork_count)} forks"))
-    if dashboard.pull_requests is not None:
-        cards.append(_card("Pull requests", _num(dashboard.pull_requests.opened), "opened"))
-    if dashboard.issues is not None:
-        cards.append(_card("Issues", _num(dashboard.issues.opened), "opened"))
-    if dashboard.followers is not None:
-        cards.append(_card("Followers", _num(dashboard.followers.count), ""))
-    if dashboard.following is not None:
-        cards.append(_card("Following", _num(dashboard.following.following), f"{_num(dashboard.following.user_count)} users, {_num(dashboard.following.organization_count)} organizations"))
-    if dashboard.organizations is not None:
-        cards.append(_card("Organizations", _num(len(dashboard.organizations.organizations)), "memberships"))
-    if not cards:
-        return ""
-    return f'<div class="stats">{"".join(cards)}</div>'
-
-
-def _charts(dashboard: Dashboard) -> str:
-    yearly = _yearly_figure(dashboard.yearly)
-    weekly = _weekly_figure(dashboard.weekly)
-    if not yearly and not weekly:
-        return ""
-    return f'<section class="charts">{yearly}{weekly}</section>'
-
-
-def _yearly_figure(yearly: Yearly | None) -> str:
+def _yearly_section(yearly: Yearly | None) -> str:
     if yearly is None or not yearly.years:
         return ""
-    series = [(str(year.year), year.contributions) for year in yearly.years]
+    peak = max(year.contributions for year in yearly.years) or 1
+    rows = []
+    for year in yearly.years:
+        width = 0 if year.contributions == 0 else max(year.contributions / peak * 100, 1.5)
+        peak_class = " peak" if year.contributions == peak and peak > 0 else ""
+        color = "var(--peak)" if peak_class else "var(--accent)"
+        rows.append(
+            f'<div class="lang{peak_class}">'
+            f"<span>{year.year}</span>"
+            f'<div class="track"><div class="fill" style="width:{width:.1f}%;background:{color}"></div></div>'
+            f"<span>{_num(year.contributions)}</span>"
+            "</div>"
+        )
     total = sum(year.contributions for year in yearly.years)
+    peak_year = max(yearly.years, key=lambda year: year.contributions)
     return f"""
-    <figure>
+    <section>
       <h2>Contributions per year</h2>
-      {_bars(series, aria=f"Contributions per year, {_num(total)} total", value_labels=True)}
-      <figcaption>{_num(total)} contributions across {len(yearly.years)} years. Collected {_esc(_when(yearly.collected_at))}.</figcaption>
-    </figure>
+      <p class="when">{_num(total)} contributions. Highest year {peak_year.year}, {_num(peak_year.contributions)}.</p>
+      {''.join(rows)}
+    </section>
     """
 
 
-def _weekly_figure(weekly: Weekly | None) -> str:
+def _weekly_section(weekly: Weekly | None) -> str:
     if weekly is None or not weekly.weeks:
         return ""
     series = [(week.week_start, week.commits) for week in weekly.weeks]
     total = sum(week.commits for week in weekly.weeks)
     peak = max(weekly.weeks, key=lambda week: week.commits)
-    latest = weekly.weeks[-1]
     return f"""
+    <section class="charts">
     <figure>
       <h2>Commits per week</h2>
-      {_bars(series, aria=f"Contribution commits per week, {_num(total)} total", label_ends=True)}
-      <figcaption>Sunday-start weeks. Peak {_esc(peak.week_start)}, {_num(peak.commits)} commits. Latest {_esc(latest.week_start)}, {_num(latest.commits)}. Total {_num(total)}. Collected {_esc(_when(weekly.collected_at))}.</figcaption>
+      {_bars(series, aria=f"Contribution commits per week, {_num(total)} total", label_ends=True, peak=peak.commits)}
+      <figcaption>Sunday-start weeks. Highest week {_esc(peak.week_start)}, {_num(peak.commits)} commits. Total {_num(total)}.</figcaption>
     </figure>
+    </section>
     """
 
 
@@ -815,7 +974,7 @@ def _languages_section(languages: Languages | None) -> str:
     return f"""
     <section>
       <h2>Top languages</h2>
-      <p class="when">Share of bytes in {_num(languages.repository_count)} owned non-fork repositories. Collected {_esc(_when(languages.collected_at))}.</p>
+      <p class="when">Share of bytes in {_num(languages.repository_count)} owned non-fork repositories.</p>
       {''.join(rows)}
       {also}
     </section>
@@ -827,7 +986,7 @@ def _work_section(dashboard: Dashboard) -> str:
     if dashboard.pull_requests is not None:
         pull_requests = dashboard.pull_requests
         blocks.append(
-            "<div>"
+            '<div class="work" id="pull-requests">'
             "<h2>Pull requests</h2>"
             + _parts(
                 [
@@ -837,13 +996,14 @@ def _work_section(dashboard: Dashboard) -> str:
                 ],
                 aria=f"Pull requests: {pull_requests.open_count} open, {pull_requests.closed_count} closed, {pull_requests.merged_count} merged",
             )
-            + f'<p class="when">{_num(pull_requests.opened)} opened. Collected {_esc(_when(pull_requests.collected_at))}.</p>'
+            + f'<p class="when">{_num(pull_requests.opened)} opened.</p>'
+            + _work_lists("pr", pull_requests.items)
             + "</div>"
         )
     if dashboard.issues is not None:
         issues = dashboard.issues
         blocks.append(
-            "<div>"
+            '<div class="work" id="issues">'
             "<h2>Issues opened</h2>"
             + _parts(
                 [
@@ -852,7 +1012,8 @@ def _work_section(dashboard: Dashboard) -> str:
                 ],
                 aria=f"Issues: {issues.open_count} open, {issues.closed_count} closed",
             )
-            + f'<p class="when">{_num(issues.opened)} opened. Collected {_esc(_when(issues.collected_at))}.</p>'
+            + f'<p class="when">{_num(issues.opened)} opened.</p>'
+            + _work_lists("issue", issues.items)
             + "</div>"
         )
     if not blocks:
@@ -860,45 +1021,66 @@ def _work_section(dashboard: Dashboard) -> str:
     return f'<section class="split">{"".join(blocks)}</section>'
 
 
+def _work_lists(prefix: str, items: tuple[WorkItem, ...]) -> str:
+    if not items:
+        return ""
+    recent = sorted(items, key=lambda item: item.updated_at, reverse=True)[:_SHOWN]
+    active = sorted(items, key=lambda item: (item.comments, item.updated_at), reverse=True)[:_SHOWN]
+    return f"""
+      <div class="filters">
+        <input type="radio" name="{prefix}-sort" id="{prefix}-recent" checked>
+        <label for="{prefix}-recent">Most recent</label>
+        <input type="radio" name="{prefix}-sort" id="{prefix}-active">
+        <label for="{prefix}-active">Most activity</label>
+      </div>
+      {_work_list(recent, "work-recent")}
+      {_work_list(active, "work-active")}
+    """
+
+
+def _work_list(items: list[WorkItem], css_class: str) -> str:
+    rows = []
+    for item in items:
+        rows.append(
+            '<li class="work-item">'
+            f'<a href="{_esc(item.url)}" target="_blank" rel="noopener noreferrer">{_esc(item.title)}</a>'
+            f'<div class="work-meta">{_esc(item.repository)} #{item.number} · {_esc(item.state)} · {_num(item.comments)} comments · {_esc(_day(item.updated_at))}</div>'
+            "</li>"
+        )
+    return f'<ol class="{css_class}">{"".join(rows)}</ol>'
+
+
 def _people_section(dashboard: Dashboard) -> str:
     columns = []
+    login = dashboard.login
     if dashboard.followers is not None:
         columns.append(
-            "<div><h2>Followers</h2>"
+            '<div id="followers"><h2>'
+            f'<a href="https://github.com/{_esc(login)}?tab=followers" target="_blank" rel="noopener noreferrer">Followers</a>'
+            "</h2>"
             f"<p>{_num(dashboard.followers.count)}</p>"
-            f"{_names(dashboard.followers.names)}"
-            f'<p class="when">Collected {_esc(_when(dashboard.followers.collected_at))}.</p>'
+            f"{_cards(dashboard.followers.profiles)}"
             f"{_change_note(dashboard.follower_changes)}"
             "</div>"
         )
     if dashboard.following is not None:
         following = dashboard.following
         columns.append(
-            "<div><h2>Following</h2>"
+            '<div id="following"><h2>'
+            f'<a href="https://github.com/{_esc(login)}?tab=following" target="_blank" rel="noopener noreferrer">Following</a>'
+            "</h2>"
             f"<p>{_num(following.following)} · {_num(following.user_count)} users, {_num(following.organization_count)} organizations</p>"
             "<p class=\"when\">Users</p>"
-            f"{_names(following.users)}"
+            f"{_cards(following.users)}"
             "<p class=\"when\">Organizations</p>"
-            f"{_names(following.organizations)}"
-            f'<p class="when">Collected {_esc(_when(following.collected_at))}.</p>'
+            f"{_cards(following.organizations)}"
             "</div>"
         )
     if dashboard.organizations is not None:
-        orgs = []
-        for organization in dashboard.organizations.organizations:
-            detail = ", ".join(
-                part for part in (organization.role, organization.state) if part
-            )
-            label = _esc(organization.login)
-            if detail:
-                label = f"{label}: {_esc(detail)}"
-            orgs.append(f'<span class="org">{label}</span>')
-        body = f'<div class="orgs">{"".join(orgs)}</div>' if orgs else "<p>none</p>"
         columns.append(
-            "<div><h2>Organizations</h2>"
+            '<div id="organizations"><h2>Organizations</h2>'
             f"<p>{_num(len(dashboard.organizations.organizations))} memberships</p>"
-            f"{body}"
-            f'<p class="when">Collected {_esc(_when(dashboard.organizations.collected_at))}.</p>'
+            f"{_cards(dashboard.organizations.organizations)}"
             "</div>"
         )
     if not columns:
@@ -906,23 +1088,32 @@ def _people_section(dashboard: Dashboard) -> str:
     return f'<section class="columns">{"".join(columns)}</section>'
 
 
+def _cards(profiles: tuple[Profile, ...]) -> str:
+    if not profiles:
+        return "<p>none</p>"
+    cards = []
+    for profile in profiles:
+        detail = f'<span class="detail">{_esc(profile.detail)}</span>' if profile.detail else ""
+        cards.append(
+            f'<a class="person" href="https://github.com/{_esc(profile.login)}" target="_blank" rel="noopener noreferrer">'
+            f'<img src="{_esc(profile.avatar_url)}" alt="" width="40" height="40">'
+            "<span>"
+            f'<span class="name">{_esc(profile.name)}</span>'
+            f'<span class="tag">@{_esc(profile.login)}</span>'
+            f"{detail}"
+            "</span></a>"
+        )
+    return f'<div class="people">{"".join(cards)}</div>'
+
+
 def _change_note(changes: tuple[FollowerChange, ...]) -> str:
     if not changes:
         return '<p class="when">No follow or unfollow has been recorded.</p>'
     items = "".join(
-        f"<li>{_esc(change.login)} {_esc(change.change)}, {_esc(_when(change.collected_at))}</li>"
+        f"<li>{_esc(change.login)} {_esc(change.change)}</li>"
         for change in changes
     )
     return f"<ul>{items}</ul>"
-
-
-def _card(label: str, value: str, detail: str) -> str:
-    detail_html = f'<span class="detail">{_esc(detail)}</span>' if detail else ""
-    return (
-        '<div class="stat">'
-        f"<span>{_esc(label)}</span><b>{_esc(value)}</b>{detail_html}"
-        "</div>"
-    )
 
 
 def _parts(parts: list[tuple[str, int, str]], *, aria: str) -> str:
@@ -945,9 +1136,8 @@ def _bars(
     series: list[tuple[str, int]],
     *,
     aria: str,
-    label_every: int | None = None,
     label_ends: bool = False,
-    value_labels: bool = False,
+    peak: int | None = None,
 ) -> str:
     if not series:
         return ""
@@ -959,24 +1149,25 @@ def _bars(
     pad_bottom = 32
     inner_width = width - pad_left - pad_right
     inner_height = height - pad_top - pad_bottom
-    peak = max(value for _, value in series) or 1
+    highest = max(value for _, value in series) or 1
     count = len(series)
     gap = 3 if count <= 12 else 1
     bar_width = max((inner_width - gap * (count - 1)) / count, 1)
     shapes: list[str] = []
     labels: list[str] = []
     for index, (label, value) in enumerate(series):
-        bar_height = 0 if value == 0 else max(value / peak * inner_height, 1)
+        bar_height = 0 if value == 0 else max(value / highest * inner_height, 1)
         x = pad_left + index * (bar_width + gap)
         y = pad_top + inner_height - bar_height
+        css = ' class="peak"' if peak is not None and value == peak and peak > 0 else ""
         shapes.append(
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="{bar_width:.1f}" height="{bar_height:.1f}">'
+            f'<rect{css} x="{x:.1f}" y="{y:.1f}" width="{bar_width:.1f}" height="{bar_height:.1f}">'
             f"<title>{_esc(label)}: {_num(value)}</title></rect>"
         )
         if label_ends:
             show_label = index in {0, count // 2, count - 1}
         else:
-            show_label = label_every is None or index % label_every == 0 or index == count - 1
+            show_label = True
         if show_label:
             if label_ends and index == 0:
                 anchor = "start"
@@ -990,13 +1181,9 @@ def _bars(
             labels.append(
                 f'<text x="{label_x:.1f}" y="{height - 10}" text-anchor="{anchor}">{_esc(label)}</text>'
             )
-        if value_labels:
-            labels.append(
-                f'<text x="{x + bar_width / 2:.1f}" y="{max(y - 4, 12):.1f}" text-anchor="middle">{_num(value)}</text>'
-            )
     axis = (
         f'<line x1="{pad_left}" y1="{pad_top + inner_height}" x2="{width - pad_right}" y2="{pad_top + inner_height}"/>'
-        f'<text x="4" y="{pad_top + 8}">{_num(peak)}</text>'
+        f'<text x="4" y="{pad_top + 8}">{_num(highest)}</text>'
         f'<text x="4" y="{pad_top + inner_height}">{0}</text>'
     )
     return (
@@ -1005,17 +1192,19 @@ def _bars(
     )
 
 
-def _names(names: tuple[str, ...]) -> str:
-    if not names:
-        return "<p>none</p>"
-    chips = "".join(f"<span>{_esc(name)}</span>" for name in names)
-    return f'<div class="names">{chips}</div>'
-
-
-def _span(streak: Streak) -> str:
-    if streak.streak_from and streak.streak_to:
-        return f"{streak.streak_from} to {streak.streak_to}"
-    return ""
+def _icon(name: str) -> str:
+    paths = {
+        "menu": "M2 4h12v1.5H2zm0 4.25h12v1.5H2zm0 4.25h12V14H2z",
+        "contributions": "M2 2h5v5H2zm7 0h5v5H9zM2 9h5v5H2zm7 0h5v5H9z",
+        "streak": "M8 1.5c.4 2.2-.6 3.4-1.6 4.5C5.2 7.3 4 8.6 4 10.5 4 13 5.8 14.5 8 14.5s4-1.5 4-4c0-2.4-1.5-3.6-2.4-4.6C8.8 4.8 8.2 3.6 8 1.5z",
+        "commits": "M8 2a3 3 0 0 0-2.8 2H2v2h3.2A3 3 0 0 0 8 8a3 3 0 0 0 2.8-2H14V4h-3.2A3 3 0 0 0 8 2zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM5.2 10H2v2h3.2A3 3 0 0 0 8 14a3 3 0 0 0 2.8-2H14v-2h-3.2A3 3 0 0 0 8 8a3 3 0 0 0-2.8 2z",
+        "repos": "M3 2h7l3 3v9H3zm7 1.2V6h2.8z",
+        "prs": "M4 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 7v4.2A3 3 0 0 0 7.8 14H10v-1.5H7.8A1.5 1.5 0 0 1 6.3 11V7zm6-1.2V9h1.5V5.8A3 3 0 0 0 9.2 3H8v1.5h1.2A1.5 1.5 0 0 1 11 5.8z",
+        "issues": "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm0 2.2A1.1 1.1 0 1 1 8 6.4 1.1 1.1 0 0 1 8 4.2zM7.2 7.5h1.6V12H7.2z",
+        "people": "M6 3.2A2.2 2.2 0 1 0 6 7.6 2.2 2.2 0 0 0 6 3.2zM2.4 13c0-2 1.6-3.4 3.6-3.4S9.6 11 9.6 13v.5H2.4zm8.1-8.6a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM10.2 9.8c1.5.3 2.6 1.5 2.6 3.2v.5h-2.4V13c0-.9-.3-1.7-.8-2.4.2-.3.4-.6.6-.8z",
+        "orgs": "M2 14V5l6-3 6 3v9H9.5V9h-3v5zm2-2h1.5V9.5H4zm6.5 0H12V9.5h-1.5zM4 8h1.5V6.5H4zm6.5 0H12V6.5h-1.5z",
+    }
+    return f'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="{paths[name]}"/></svg>'
 
 
 def _swatch(color: str | None) -> str:
@@ -1024,10 +1213,15 @@ def _swatch(color: str | None) -> str:
     return "var(--accent)"
 
 
-def _when(value: str) -> str:
-    if "T" in value and value.endswith("Z"):
-        return value.replace("T", " ")[:16] + " UTC"
+def _day(value: str) -> str:
+    if "T" in value:
+        return value.split("T", 1)[0]
     return value
+
+
+def _days(value: int) -> str:
+    unit = "day" if value == 1 else "days"
+    return f"{_num(value)} {unit}"
 
 
 def _num(value: int) -> str:
