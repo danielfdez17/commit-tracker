@@ -59,41 +59,38 @@ organizations: ## Organizations the user belongs to
 	@$(PRINT_BANNER) "Organizations"
 	@python3 -m tracker organizations $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
-starred: ## Repositories starred by the user
-	@$(PRINT_BANNER) "Starred repositories"
-	@python3 -m tracker starred $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+# starred: ## Repositories starred by the user
+# 	@$(PRINT_BANNER) "Starred repositories"
+# 	@python3 -m tracker starred $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
-received-stars: ## Stars on the user's own repositories
-	@$(PRINT_BANNER) "Received stars"
-	@python3 -m tracker received-stars $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+# received-stars: ## Stars on the user's own repositories
+# 	@$(PRINT_BANNER) "Received stars"
+# 	@python3 -m tracker received-stars $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
-user-repositories: ## Public repositories owned by the user
-	@$(PRINT_BANNER) "User repositories"
-	@python3 -m tracker user-repositories $(if $(GH_LOGIN),--login $(GH_LOGIN),)
+# user-repositories: ## Public repositories owned by the user
+# 	@$(PRINT_BANNER) "User repositories"
+# 	@python3 -m tracker user-repositories $(if $(GH_LOGIN),--login $(GH_LOGIN),)
 
 collect-data: ## Collect all GitHub data and store it in the local database
 	@$(PRINT_BANNER) "Collecting GitHub data"
-	@$(MAKE) $(SILENT) contributions
-	@$(MAKE) $(SILENT) streak
-	@$(MAKE) $(SILENT) longest-streak
-	@$(MAKE) $(SILENT) languages
-	@$(MAKE) $(SILENT) commits
-	@$(MAKE) $(SILENT) pull-requests
-	@$(MAKE) $(SILENT) issues
-	@$(MAKE) $(SILENT) weekly-commits
-	@$(MAKE) $(SILENT) yearly-contributions
-	@$(MAKE) $(SILENT) public-repositories
-	@$(MAKE) $(SILENT) followers
-	@$(MAKE) $(SILENT) follower-changes
-	@$(MAKE) $(SILENT) following
-	@$(MAKE) $(SILENT) organizations
-	@$(MAKE) $(SILENT) starred
-	@$(MAKE) $(SILENT) received-stars
-	@$(MAKE) $(SILENT) user-repositories
+	@$(MAKE) -s contributions
+	@$(MAKE) -s streak
+	@$(MAKE) -s longest-streak
+	@$(MAKE) -s languages
+	@$(MAKE) -s commits
+	@$(MAKE) -s pull-requests
+	@$(MAKE) -s issues
+	@$(MAKE) -s weekly-commits
+	@$(MAKE) -s yearly-contributions
+	@$(MAKE) -s public-repositories
+	@$(MAKE) -s followers
+	@$(MAKE) -s follower-changes
+	@$(MAKE) -s following
+	@$(MAKE) -s organizations
 
 update-docs: ## Collect GitHub data and update the docs site
 	@$(PRINT_BANNER) "Updating docs site"
-	@$(MAKE) $(SILENT) collect-data
+	@$(MAKE) -s collect-data
 	@python3 -c 'from tracker.dashboard import write_pages; write_pages()'
 
 dashboard: ## Local page of the stored GitHub snapshots
