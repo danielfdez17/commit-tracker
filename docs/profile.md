@@ -2,10 +2,10 @@
 
 From the [commit tracker](https://danielfdez17.github.io/commit-tracker/).
 
-| | |
+| Overall | Statistics |
 | --- | ---: |
-| Contributions | 5,973, 2021-11-20 to 2026-12-29 |
-| Last year | 2,901, 2025-12-27 to 2026-12-29 |
+| Total contributions | 5,973 |
+| Last year | 2,901 |
 | Current streak | 1 day |
 | Longest streak | 110 days |
 | Commits | 3,587 |

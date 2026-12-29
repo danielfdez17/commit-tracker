@@ -64,8 +64,8 @@ def _summary(dashboard: Dashboard) -> str:
     if total is not None:
         rows.append(
             (
-                "Contributions",
-                f"{_num(total.total)}, {total.period_from} to {total.period_to}",
+                "Total contributions",
+                f"{_num(total.total)}",
             )
         )
     last_year = dashboard.contributions_last_year
@@ -73,7 +73,7 @@ def _summary(dashboard: Dashboard) -> str:
         rows.append(
             (
                 "Last year",
-                f"{_num(last_year.total)}, {last_year.period_from} to {last_year.period_to}",
+                f"{_num(last_year.total)}",
             )
         )
     if dashboard.current_streak is not None:
@@ -116,7 +116,7 @@ def _summary(dashboard: Dashboard) -> str:
         rows.append(("Stars received", _num(len(dashboard.received_stars.stars))))
     if not rows:
         return ""
-    lines = ["| | |", "| --- | ---: |"]
+    lines = ["| Overall | Statistics |", "| --- | ---: |"]
     lines.extend(f"| {label} | {value} |" for label, value in rows)
     return "\n".join(lines) + "\n"
 
