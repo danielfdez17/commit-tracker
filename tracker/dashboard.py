@@ -458,6 +458,10 @@ def render_dashboard(dashboard: Dashboard) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{login} · GitHub activity</title>
 <link rel="stylesheet" href="style.css">
+<!-- Favicons copied from GitHub source code -->
+<link rel="mask-icon" href="https://github.githubassets.com/assets/pinned-octocat-093da3e6fa40.svg" color="#000000">
+<link rel="alternate icon" class="js-site-favicon" type="image/png" href="https://github.githubassets.com/favicons/favicon.png">
+<link rel="icon" class="js-site-favicon" type="image/svg+xml" href="https://github.githubassets.com/favicons/favicon.svg" data-base-href="https://github.githubassets.com/favicons/favicon">
 </head>
 <body>
 <input class="panel-toggle" type="checkbox" id="panel-toggle" checked>
